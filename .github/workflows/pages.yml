@@ -1,0 +1,56 @@
+name: Deploy Notevia to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build application
+        run: npm run build
+      - name: Render static Pages site
+        shell: bash
+        run: |
+          npm run start -- --port 3001 > /tmp/notevia-server.log 2>&1 &
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:3001/ > /tmp/notevia.html; then break; fi
+            sleep 1
+          done
+          test -s /tmp/notevia.html
+          mkdir -p pages
+          cp -R dist/client/. pages/
+          sed -e 's|"/assets/|"/notevia/assets/|g' -e 's|"/favicon.svg|"/notevia/favicon.svg|g' /tmp/notevia.html > pages/index.html
+          touch pages/.nojekyll
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
